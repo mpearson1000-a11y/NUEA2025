@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Teacher Earnings Calculator: Board vs NUEA</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-white text-gray-900">
+  <div id="root"></div>
+
+  <script type="module">
+    import React, { useMemo, useState } from 'https://esm.sh/react@18';
+    import { createRoot } from 'https://esm.sh/react-dom@18/client';
+
+    function parsePercents(input) {
+      if (!input) return [];
+      return input.split(/[ ,]+/).map((s)=>s.trim()).filter(Boolean).map((s)=>Number(s.replace(/%$/,''))).filter((n)=>!Number.isNaN(n));
+    }
+    function fillRates(list, years, fallback) {
+      const arr = list.slice(0, years);
+      while (arr.length < years) arr.push(fallback);
+      return arr;
+    }
+    function computeSeries(startSalary, rates) {
+      const rows = []; let base = startSalary;
+      for (let i=0;i<rates.length;i++){ base = base * (1 + rates[i]/100); rows.push({ yearIndex:i+1, salary: base }); }
+      return rows;
+    }
+    function formatMoney(n){ return n.toLocaleString(undefined,{style:'currency',currency:'USD',maximumFractionDigits:0}); }
+    function toCSV(rows){
+      const header=['Year','Board Salary','NUEA Salary','Delta (NUEA - Board)'];
+      const lines=[header.join(',')];
+      rows.forEach((r)=>{ lines.push([r.year, r.board.toFixed(2), r.nuea.toFixed(2), (r.nuea-r.board).toFixed(2)].join(',')); });
+      return lines.join('\n');
+    }
+
+    function App(){
+      const [currentSalary,setCurrentSalary]=useState(70000);
+      const [years,setYears]=useState(30);
+      const [cpi,setCpi]=useState(3.0);
+      const [boardInput,setBoardInput]=useState('4.90, 4.94, 3.82, 3.66');
+      const [nueaInput,setNueaInput]=useState('6.09, 5.82, 5.46, 5.26');
+
+      const { tableRows, summary } = useMemo(()=>{
+        const boardRates = fillRates(parsePercents(boardInput), years, cpi);
+        const nueaRates = fillRates(parsePercents(nueaInput), years, cpi);
+        const b = computeSeries(Number(currentSalary||0), boardRates);
+        const n = computeSeries(Number(currentSalary||0), nueaRates);
+        const rows=[]; let cumDelta=0;
+        for(let i=0;i<years;i++){ const bs=b[i]?.salary??0; const ns=n[i]?.salary??0; const d=ns-bs; cumDelta+=d; rows.push({year:i+1, board:bs, nuea:ns, delta:d, cumDelta}); }
+        const totalBoard = b.reduce((a,r)=>a+r.salary,0);
+        const totalNuea = n.reduce((a,r)=>a+r.salary,0);
+        return { tableRows:rows, summary:{ endBaseBoard:b.at(-1)?.salary??0, endBaseNuea:n.at(-1)?.salary??0, cumBoard:totalBoard, cumNuea:totalNuea, cumDelta: totalNuea - totalBoard } };
+      },[currentSalary,years,cpi,boardInput,nueaInput]);
+
+      const downloadCSV=()=>{
+        const csv=toCSV(tableRows);
+        const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a'); a.href=url; a.download='teacher_earnings_comparison.csv'; a.click(); URL.revokeObjectURL(url);
+      };
+
+      return (
+        React.createElement('div',{className:'mx-auto max-w-6xl p-6 space-y-6'},
+          React.createElement('header',{className:'space-y-1'},
+            React.createElement('h1',{className:'text-2xl font-bold'},'Teacher Earnings Calculator: Board vs NUEA'),
+            React.createElement('p',{className:'text-sm text-gray-600'},'Enter your current salary and raise percentages; the table will compute year-by-year salaries, cumulative difference, and totals. Type a comma-separated list of percentages for each offer; remaining years fill with CPI.')
+          ),
+          React.createElement('section',{className:'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4'},
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'Current Base Salary ($)'),
+              React.createElement('input',{type:'number',className:'w-full rounded-lg border px-3 py-2',value:currentSalary,min:0,onChange:(e)=>setCurrentSalary(Number(e.target.value))})
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'Years to Model'),
+              React.createElement('input',{type:'number',className:'w-full rounded-lg border px-3 py-2',value:years,min:1,max:60,onChange:(e)=>setYears(Math.max(1,Number(e.target.value)))})
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'CPI / Fallback % (for unlisted years)'),
+              React.createElement('input',{type:'number',step:'0.01',className:'w-full rounded-lg border px-3 py-2',value:cpi,onChange:(e)=>setCpi(Number(e.target.value))})
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm flex items-end'},
+              React.createElement('button',{className:'w-full rounded-lg border px-3 py-2 bg-gray-50 hover:bg-gray-100',onClick:downloadCSV},'Download CSV')
+            )
+          ),
+          React.createElement('section',{className:'grid grid-cols-1 md:grid-cols-2 gap-4'},
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'Board Offer: annual raise % list'),
+              React.createElement('input',{className:'w-full rounded-lg border px-3 py-2 font-mono',value:boardInput,onChange:(e)=>setBoardInput(e.target.value),placeholder:'e.g., 4.9, 4.94, 3.82, 3.66'}),
+              React.createElement('p',{className:'text-xs text-gray-500 mt-1'},'Separate with commas or spaces; omit % signs. Missing years auto-fill with CPI.')
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'NUEA Offer: annual raise % list'),
+              React.createElement('input',{className:'w-full rounded-lg border px-3 py-2 font-mono',value:nueaInput,onChange:(e)=>setNueaInput(e.target.value),placeholder:'e.g., 6.09, 5.82, 5.46, 5.26'}),
+              React.createElement('p',{className:'text-xs text-gray-500 mt-1'},'You can paste any length; extra years are ignored beyond the “Years to Model.”')
+            )
+          ),
+          React.createElement('section',{className:'grid grid-cols-1 lg:grid-cols-3 gap-4'},
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm bg-white'},
+              React.createElement('h2',{className:'font-semibold mb-2'},'End-of-Horizon Base'),
+              React.createElement('div',{className:'text-sm text-gray-600'},'Board'),
+              React.createElement('div',{className:'text-xl font-bold'},formatMoney(summary.endBaseBoard||0)),
+              React.createElement('div',{className:'mt-2 text-sm text-gray-600'},'NUEA'),
+              React.createElement('div',{className:'text-xl font-bold'},formatMoney(summary.endBaseNuea||0))
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm bg-white'},
+              React.createElement('h2',{className:'font-semibold mb-2'},'Cumulative Earnings'),
+              React.createElement('div',{className:'text-sm text-gray-600'},'Board'),
+              React.createElement('div',{className:'text-xl font-bold'},formatMoney(summary.cumBoard||0)),
+              React.createElement('div',{className:'mt-2 text-sm text-gray-600'},'NUEA'),
+              React.createElement('div',{className:'text-xl font-bold'},formatMoney(summary.cumNuea||0))
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm bg-white'},
+              React.createElement('h2',{className:'font-semibold mb-2'},'Cumulative Delta'),
+              React.createElement('div',{className:'text-3xl font-extrabold'},formatMoney(summary.cumDelta||0)),
+              React.createElement('p',{className:'text-xs text-gray-500'},'Positive means NUEA pays more over the period.')
+            )
+          ),
+          React.createElement('section',{className:'overflow-auto rounded-2xl border'},
+            React.createElement('table',{className:'min-w-full text-sm'},
+              React.createElement('thead',{className:'bg-gray-50'},
+                React.createElement('tr',null,
+                  React.createElement('th',{className:'px-3 py-2 text-left font-semibold'},'Year'),
+                  React.createElement('th',{className:'px-3 py-2 text-right font-semibold'},'Board Salary'),
+                  React.createElement('th',{className:'px-3 py-2 text-right font-semibold'},'NUEA Salary'),
+                  React.createElement('th',{className:'px-3 py-2 text-right font-semibold'},'Delta (NUEA - Board)'),
+                  React.createElement('th',{className:'px-3 py-2 text-right font-semibold'},'Cumulative Delta')
+                )
+              ),
+              React.createElement('tbody',null,
+                tableRows.map((r)=>(
+                  React.createElement('tr',{key:r.year,className:'odd:bg-white even:bg-gray-50'},
+                    React.createElement('td',{className:'px-3 py-2'},r.year),
+                    React.createElement('td',{className:'px-3 py-2 text-right'},formatMoney(r.board)),
+                    React.createElement('td',{className:'px-3 py-2 text-right'},formatMoney(r.nuea)),
+                    React.createElement('td',{className:'px-3 py-2 text-right'},formatMoney(r.delta)),
+                    React.createElement('td',{className:'px-3 py-2 text-right'},formatMoney(r.cumDelta))
+                  )
+                ))
+              )
+            )
+          ),
+          React.createElement('footer',{className:'text-xs text-gray-500'},
+            React.createElement('p',null,'Tip: You can paste raise lists of any length (e.g., “4.5 4.0 3.5 3.0 2.5”). The calculator compounds each year and fills missing years with your CPI fallback.')
+          )
+        )
+      );
+    }
+
+    const root = createRoot(document.getElementById('root'));
+    root.render(React.createElement(App));
+  </script>
+</body>
+</html>
